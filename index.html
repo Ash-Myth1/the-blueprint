@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Blueprint: Basketball Performance Plan</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Warm Neutrals -->
+    <!-- Application Structure Plan: A dashboard-centric, single-page application with tabbed navigation. The default view is 'Today's Plan', which dynamically displays the current day's workout and meals for immediate usability. This structure was chosen because the primary user task is to quickly find out 'What do I do today?'. A player toggle (Ashmit/Ishan) personalizes the diet information. Other sections like 'Full Training Plan' and 'Nutrition Guide' are accessible via the main navigation, allowing for deeper exploration without cluttering the main view. This task-oriented design is more efficient than a linear document. -->
+    <!-- Visualization & Content Choices: Report Info: Macronutrient roles -> Goal: Inform/Educate -> Viz/Presentation Method: Donut Chart -> Interaction: Hover for tooltips -> Justification: A donut chart provides a simple, visually engaging way to represent the core nutritional philosophy (Carbs for Fuel, Protein for Repair), which is more impactful than text alone. Library/Method: Chart.js/Canvas. Report Info: Detailed drill instructions -> Goal: Organize/Inform -> Presentation Method: Accordion/Collapsible sections -> Interaction: Click to expand/collapse -> Justification: Hiding detailed instructions within accordions keeps the main workout view clean and scannable, preventing information overload. Users can access details on demand. Method: HTML/JS. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .nav-link { transition: all 0.2s ease-in-out; }
+        .nav-link.active { color: #f59e0b; border-bottom-color: #f59e0b; }
+        .nav-link:not(.active):hover { color: #fbbf24; border-bottom-color: #fbbf24; }
+        .player-toggle { cursor: pointer; user-select: none; }
+        .player-toggle.active { background-color: #f59e0b; color: white; }
+        .player-toggle:not(.active) { background-color: #e5e7eb; color: #4b5563; }
+        .drill-details { max-height: 0; overflow: hidden; transition: max-height 0.5s ease-out; }
+        .drill-title.open + .drill-details { max-height: 1000px; }
+        .day-card { transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out; }
+        .day-card:hover { transform: translateY(-4px); box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); }
+        .day-card.active {
+            transform: translateY(-2px);
+            box-shadow: 0 0 0 2px #f59e0b;
+        }
+        #gemini-modal { display: none; }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #f59e0b;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-stone-50 text-stone-800">
+
+    <div id="app" class="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
+        
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl font-bold text-stone-900">The Blueprint</h1>
+            <p class="text-lg text-stone-600 mt-2">Your Personalized Path to Basketball Excellence</p>
+        </header>
+
+        <div class="sticky top-0 bg-stone-50/80 backdrop-blur-sm z-10 mb-8 py-4">
+            <div class="flex justify-center items-center mb-4">
+                <div class="flex items-center border border-stone-300 rounded-full p-1">
+                    <span id="player-ashmit" class="player-toggle px-4 py-1 rounded-full text-sm font-semibold">Ashmit</span>
+                    <span id="player-ishan" class="player-toggle px-4 py-1 rounded-full text-sm font-semibold">Ishan</span>
+                </div>
+            </div>
+            <nav class="flex justify-center border-b border-stone-200">
+                <a href="#today" data-view="today" class="nav-link active text-center font-semibold px-4 py-2 border-b-2 border-transparent">Today's Plan</a>
+                <a href="#training" data-view="training" class="nav-link text-center font-semibold px-4 py-2 border-b-2 border-transparent">Full Training</a>
+                <a href="#nutrition" data-view="nutrition" class="nav-link text-center font-semibold px-4 py-2 border-b-2 border-transparent">Nutrition</a>
+                <a href="#focus" data-view="focus" class="nav-link text-center font-semibold px-4 py-2 border-b-2 border-transparent">Player Focus</a>
+            </nav>
+        </div>
+
+        <main id="content-container">
+            <section id="view-today" class="space-y-8"></section>
+            <section id="view-training" class="hidden"></section>
+            <section id="view-nutrition" class="hidden"></section>
+            <section id="view-focus" class="hidden"></section>
+        </main>
+
+    </div>
+    
+    <!-- Gemini Modal -->
+    <div id="gemini-modal" class="fixed inset-0 bg-black bg-opacity-50 z-50 flex justify-center items-center p-4">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+            <div class="p-4 border-b flex justify-between items-center">
+                <h3 class="text-xl font-bold text-stone-800">✨ Gemini's Advice</h3>
+                <button id="close-modal" class="text-stone-500 hover:text-stone-800">&times;</button>
+            </div>
+            <div id="gemini-content" class="p-6 overflow-y-auto">
+                <div class="flex justify-center items-center h-48">
+                    <div class="loader"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        const appData = {
+            players: {
+                ashmit: { name: "Ashmit", weight: "58kg", height: "5'8\"", diet: "Lactose Intolerant" },
+                ishan: { name: "Ishan", weight: "63kg", height: "5'10\"", diet: "No restrictions" }
+            },
+            schedule: [
+                { day: "Sunday", focus: "Active Recovery", strength: "Rest & Mobility", details: "Low-intensity activities like walking, light jogging, or dynamic stretching to promote blood flow and reduce soreness." },
+                { day: "Monday", focus: "Ball Handling & Finishing", strength: "Lower Body Strength" },
+                { day: "Tuesday", focus: "Shooting Form & Reps", strength: "Upper Body Push Strength" },
+                { day: "Wednesday", focus: "Game-Situation Moves", strength: "Upper Body Pull Strength & Plyometrics" },
+                { day: "Thursday", focus: "Advanced Ball Handling", strength: "Lower Body Strength" },
+                { day: "Friday", focus: "Shooting Off the Dribble", strength: "Upper Body Push Strength" },
+                { day: "Saturday", focus: "1v1 Competitive Play", strength: "Upper Body Pull Strength & Agility" },
+            ],
+            diet: {
+                Monday: {
+                    breakfast: "Idli, Sambhar, Coconut chutney",
+                    lunch: "Kadhi Pakora, Jeera Aloo, Rice, Chapati",
+                    dinner: "Dal Makhani, Baigan Masala, Rice, Chapati",
+                    ashmit: "Focus on Sambhar (2 bowls). Avoid butter. Avoid Fruit Custard.",
+                    ishan: "4-5 Idlis are good. Custard is okay as a small treat."
+                },
+                Tuesday: {
+                    breakfast: "Mixed Paratha, Mint Sauce",
+                    lunch: "Aloo Bhaji, Poori, Veg Biryani, Boondi Raita",
+                    dinner: "Arhar Dal Tadka, Palak Corn, Rice, Chapati",
+                    ashmit: "2 Parathas. Avoid Boondi Raita and Besan Laddu.",
+                    ishan: "2-3 Parathas. Raita and Laddu are okay."
+                },
+                Wednesday: {
+                    breakfast: "Poha, Cornflakes",
+                    lunch: "Chana Dal Fry, Paneer, Rice, Chapati",
+                    dinner: "Chole Masala, Kaddu Masala, Rice, Chapati",
+                    ashmit: "Large bowl of Poha. Avoid Cornflakes (with milk) and Gulab Jamun.",
+                    ishan: "Poha and Cornflakes with milk are a great combo. Gulab Jamun is okay."
+                },
+                Thursday: {
+                    breakfast: "Uttapam, Sambhar, Coconut chutney",
+                    lunch: "Rajma Masala, Lauki Masala, Rice, Chapati, Curd",
+                    dinner: "Lobia Dal, Bhindi Masala, Rice, Chapati",
+                    ashmit: "Focus on Sambhar (2 bowls). Curd is fine. Avoid Balushahi.",
+                    ishan: "2-3 Uttapams. Balushahi is okay."
+                },
+                Friday: {
+                    breakfast: "Aloo Ki Sabji, Poori",
+                    lunch: "Pachhmel Dal, Beans Aloo, Rice, Chapati",
+                    dinner: "Moong Dal Fried, Soyabean Masala, Rice, Chapati",
+                    ashmit: "3-4 Pooris. Avoid Butter Milk and Suji Halwa.",
+                    ishan: "4-5 Pooris. Butter Milk is good. Halwa is okay."
+                },
+                Saturday: {
+                    breakfast: "Aloo Paratha, Mint Sauce",
+                    lunch: "Black Chana, Parwal ki Sabji, Rice, Chapati",
+                    dinner: "Malai Kofta, Black Masoor Dal, Jeera Rice, Chapati",
+                    ashmit: "2 Parathas. Avoid Malai Kofta (creamy) and Barfi.",
+                    ishan: "2-3 Parathas. Malai Kofta and Barfi are okay."
+                },
+                Sunday: {
+                    breakfast: "Upma, Omelette",
+                    lunch: "Chole Masala, Mix Veg Korma, Rice, Chapati, Veg Raita",
+                    dinner: "Moong Masoor Dal, Aloo Capsicum, Rice, Chapati",
+                    ashmit: "Omelette is the best protein option. If not, have Upma. Avoid Raita and Jalebi.",
+                    ishan: "Omelette and Upma together is a powerful post-workout meal. Raita and Jalebi are okay."
+                }
+            },
+            drills: {
+                warmup: {
+                    title: "Dynamic Warm-Up (15 mins)",
+                    desc: "Perform each for 30 seconds, 2 rounds.",
+                    items: ["Jump Rope", "Jumping Jacks", "High Knees", "Butt Kicks", "Leg Swings (Forward & Sideways)", "Arm Circles", "Torso Twists", "Defensive Slides"]
+                },
+                ballHandling: {
+                    title: "Ball Handling Drills",
+                    desc: "Focus on staying low, keeping eyes up, and changing pace explosively.",
+                    items: [
+                        { name: "Stationary Warm-up (5 mins)", details: "Includes Ball Slaps, Finger Taps, Stationary Dribbles (low, medium, high), Crossovers, and Figure 8 Dribbling. 30 seconds each." },
+                        { name: "Cone Dribbling Series", details: "5 cones in a line. Perform combos at each cone (e.g., Inside-Out, Crossover). 3 sets per combo." },
+                        { name: "Full Court Dribbling Moves", details: "Dribble full court, executing a move (Crossover, Between Legs, Behind Back) at each free-throw line and half-court. 6 lengths total." }
+                    ]
+                },
+                shooting: {
+                    title: "Shooting Drills",
+                    desc: "Focus on perfect, repeatable mechanics and game-like movements.",
+                    items: [
+                        { name: "Form Shooting Progression (15 mins)", details: "Close to the basket (3-5 feet). Sequence: One-Hand (20 makes), Guide Hand (20 makes), Set-to-Go (20 makes), Tuck-to-Go (20 makes). Hold your follow-through." },
+                        { name: "Spot Shooting with Movement", details: "Make 7 shots from 5 spots (baseline, wing, top, etc.). Partner passes, shooter sprints out, catches, sets feet, and shoots." },
+                        { name: "1-Dribble Pull-Ups", details: "Start at 3-point line. Take one hard dribble, stop with balance, and rise up for a mid-range shot. Make 10 dribbling right, 10 dribbling left from each wing." }
+                    ]
+                },
+                finishing: {
+                    title: "Finishing Drills",
+                    desc: "Develop touch, ambidexterity, and body control around the rim.",
+                    items: [
+                        { name: "Kyrie Mikan Drill Series", details: "Continuous layups under the basket. 1 minute each: Standard Mikan, Reverse Mikan, Power Mikan (2-foot jump)." },
+                        { name: "3-Cone Finishing Drill", details: "Attack cones at the block, elbow, and top of the key from half-court. Use different finishes. 3 rounds right hand, 3 rounds left hand." }
+                    ]
+                },
+                strength: {
+                    lower: {
+                        title: "Lower Body Strength",
+                        items: [
+                            { name: "Dumbbell Goblet Squats", details: "3 sets of 8-10 reps. Hold one dumbbell vertically against your chest. Keep chest up, back straight." },
+                            { name: "Dumbbell Romanian Deadlifts (RDLs)", details: "3 sets of 10-12 reps. Hinge at hips with a slight knee bend, keeping back straight. Feel the stretch in your hamstrings." },
+                            { name: "Walking Lunges", details: "3 sets of 10 reps per leg. Step forward, lower hips until both knees are at 90 degrees." },
+                            { name: "Calf Raises", details: "3 sets of 15-20 reps. Use an elevated surface for a greater range of motion." }
+                        ]
+                    },
+                    push: {
+                        title: "Upper Body Push Strength",
+                        items: [
+                            { name: "Push-Ups", details: "3 sets to failure. Keep body in a straight line." },
+                            { name: "Dumbbell Bench Press", details: "3 sets of 8-10 reps. Press weights up until arms are fully extended." },
+                            { name: "Dumbbell Overhead Press", details: "3 sets of 8-10 reps. Sit or stand, press dumbbells from shoulders to overhead." },
+                            { name: "Tricep Dips (on bench)", details: "3 sets to failure. Lower body until elbows are at 90 degrees." }
+                        ]
+                    },
+                    pull: {
+                        title: "Upper Body Pull Strength",
+                        items: [
+                            { name: "Pull-Ups", details: "3 sets to failure. If unable, do negative pull-ups (jump to top, lower slowly)." },
+                            { name: "Dumbbell Rows", details: "3 sets of 8-10 reps per arm. Place one knee on bench, pull dumbbell to chest, squeezing back." },
+                            { name: "Bicep Curls", details: "3 sets of 10-12 reps per arm. Stand and curl dumbbells to shoulders." }
+                        ]
+                    }
+                },
+                plyoAgility: {
+                    plyo: {
+                        title: "Plyometrics (Wednesday)",
+                        items: [
+                            { name: "Box Jumps / Tuck Jumps", details: "3 sets of 5 reps. Focus on explosive vertical power." },
+                            { name: "Broad Jumps", details: "3 sets of 5 reps. Jump forward for maximum distance, landing softly." },
+                            { name: "Alternating Lunge Jumps", details: "3 sets of 8 reps per leg. Explosively switch legs in mid-air." }
+                        ]
+                    },
+                    agility: {
+                        title: "Agility (Saturday)",
+                        items: [
+                            { name: "Ladder Drills / Line Drills", details: "5 mins of various footwork patterns." },
+                            { name: "Figure 8 Drill", details: "5 reps. Sprint in a figure-8 pattern around two cones." },
+                            { name: "Lane Agility Drill", details: "3 sets, timed. Slide, backpedal, and sprint around the key." }
+                        ]
+                    }
+                },
+                competitive: {
+                    title: "Competitive Drills (20 mins)",
+                    items: [
+                        { name: "1v1 Finishing (Mon/Wed)", details: "'Back Attack' Drill. Offense starts with ball on defender's back. 1 dribble limit. Play to 5." },
+                        { name: "1v1 Shooting (Tue/Fri)", details: "'Closeout 1v1'. Defender passes from under basket and closes out. 3 dribble limit. Play to 5." },
+                        { name: "Full 1v1 (Sat)", details: "Half-court 1v1 from the top. 5 dribble limit. Play to 7." }
+                    ]
+                },
+                cooldown: {
+                    title: "Cool-Down & Static Stretching (10 mins)",
+                    desc: "Hold each stretch for 30 seconds.",
+                    items: ["Hamstring Stretch", "Quad Stretch", "Glute Stretch (Figure-4)", "Calf Stretch", "Chest Stretch", "Triceps Stretch", "Lat Stretch"]
+                }
+            },
+            playerFocus: {
+                ashmit: {
+                    title: "Ashmit: The Skilled Playmaker",
+                    points: [
+                        { name: "Ball Handling", detail: "Focus on changing pace and keeping the dribble exceptionally low to protect it from taller defenders." },
+                        { name: "Finishing", detail: "Master non-traditional finishes: floaters, runners, and reverse layups to score over bigger opponents." },
+                        { name: "Strength", detail: "Maximize explosive power. Focus on maximal vertical height on every jump during plyometrics." }
+                    ]
+                },
+                ishan: {
+                    title: "Ishan: The Two-Way Threat",
+                    points: [
+                        { name: "Shooting", detail: "Emphasize the 1-dribble pull-up jumper to leverage your height advantage over smaller guards." },
+                        { name: "Defense", detail: "Use your length. Stay low in your stance while using your long arms to contest shots and disrupt passing lanes." },
+                        { name: "Strength", detail: "Focus on progressive overload (gradually increasing weight) to absorb contact and be a more physical defender." }
+                    ]
+                }
+            }
+        };
+
+        const state = {
+            currentPlayer: 'ashmit',
+            currentView: 'today',
+            activeDay: null
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const navLinks = document.querySelectorAll('.nav-link');
+            const playerToggles = document.querySelectorAll('.player-toggle');
+            const modal = document.getElementById('gemini-modal');
+            const closeModalBtn = document.getElementById('close-modal');
+            
+            state.activeDay = appData.schedule[new Date().getDay()].day;
+
+            function setActive(elements, activeElement) {
+                elements.forEach(el => el.classList.remove('active'));
+                if(activeElement) activeElement.classList.add('active');
+            }
+
+            function render() {
+                document.querySelectorAll('main section').forEach(view => view.classList.add('hidden'));
+                document.getElementById(`view-${state.currentView}`).classList.remove('hidden');
+                
+                setActive(navLinks, document.querySelector(`[data-view="${state.currentView}"]`));
+                setActive(playerToggles, document.getElementById(`player-${state.currentPlayer}`));
+
+                switch (state.currentView) {
+                    case 'today':
+                        renderToday();
+                        break;
+                    case 'training':
+                        renderTraining();
+                        break;
+                    case 'nutrition':
+                        renderNutrition();
+                        break;
+                    case 'focus':
+                        renderFocus();
+                        break;
+                }
+                
+                attachEventListeners();
+            }
+
+            function createCard(title, content) {
+                return `
+                    <div class="bg-white rounded-xl shadow-md overflow-hidden">
+                        <div class="p-6">
+                            <h3 class="text-xl font-bold text-stone-800 mb-3">${title}</h3>
+                            <div class="text-stone-600 space-y-2">${content}</div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            function createDrillAccordion(drill) {
+                return `
+                    <div class="border-b border-stone-200 py-3">
+                        <h4 class="drill-title cursor-pointer flex justify-between items-center font-semibold text-stone-700 hover:text-amber-600">
+                            <span>${drill.name}</span>
+                            <span class="text-amber-500 text-xl font-light transform transition-transform duration-300">+</span>
+                        </h4>
+                        <div class="drill-details pt-2 text-stone-600 text-sm">
+                            <p>${drill.details}</p>
+                        </div>
+                    </div>
+                `;
+            }
+
+            function renderToday() {
+                const todayView = document.getElementById('view-today');
+                const dayIndex = new Date().getDay();
+                const todayData = appData.schedule[dayIndex];
+                const todayDiet = appData.diet[todayData.day];
+                const playerDietNote = todayDiet[state.currentPlayer];
+
+                let trainingContent = '';
+                if (todayData.day === "Sunday") {
+                    trainingContent = `<p>${todayData.details}</p>`;
+                } else {
+                    trainingContent = `
+                        <p class="mb-2"><strong class="font-semibold text-stone-700">Skill Focus:</strong> ${todayData.focus}</p>
+                        <p><strong class="font-semibold text-stone-700">Strength Focus:</strong> ${todayData.strength}</p>
+                        <a href="#training" data-view="training" class="nav-link-inline text-amber-600 hover:text-amber-700 font-semibold mt-4 inline-block">See Full Workout &rarr;</a>
+                    `;
+                }
+
+                const dietContent = `
+                    <p><strong class="font-semibold text-stone-700">Breakfast:</strong> ${todayDiet.breakfast}</p>
+                    <p><strong class="font-semibold text-stone-700">Lunch:</strong> ${todayDiet.lunch}</p>
+                    <p><strong class="font-semibold text-stone-700">Dinner:</strong> ${todayDiet.dinner}</p>
+                    <div class="mt-4 p-3 bg-amber-50 border-l-4 border-amber-400 rounded-r-lg">
+                        <p class="font-semibold text-amber-800">${appData.players[state.currentPlayer].name}'s Note:</p>
+                        <p class="text-amber-700">${playerDietNote}</p>
+                    </div>
+                `;
+
+                todayView.innerHTML = `
+                    <h2 class="text-3xl font-bold text-center mb-6">Today's Plan: ${todayData.day}</h2>
+                    <div class="grid md:grid-cols-2 gap-8">
+                        ${createCard(`&#127936; Training Focus`, trainingContent)}
+                        ${createCard(`&#127869; Nutrition Plan`, dietContent)}
+                    </div>
+                `;
+            }
+            
+            function renderTraining() {
+                const trainingView = document.getElementById('view-training');
+                const dayCards = appData.schedule.slice(1).concat(appData.schedule.slice(0,1)).map(day => {
+                    const isActive = day.day === state.activeDay ? 'active' : '';
+                    return `
+                        <div class="day-card bg-white p-6 rounded-xl shadow-md cursor-pointer ${isActive}" data-day="${day.day}">
+                            <h3 class="font-bold text-lg">${day.day}</h3>
+                            <p class="text-stone-600 text-sm">${day.focus}</p>
+                            <p class="text-amber-600 font-semibold text-sm mt-1">${day.strength}</p>
+                        </div>
+                    `;
+                }).join('');
+
+                trainingView.innerHTML = `
+                    <h2 class="text-3xl font-bold text-center mb-6">Full Weekly Training Plan</h2>
+                    <div class="grid grid-cols-2 md:grid-cols-3 gap-4 mb-8">${dayCards}</div>
+                    <div id="training-details" class="bg-white p-6 rounded-xl shadow-lg"></div>
+                `;
+                renderTrainingDay(state.activeDay);
+            }
+
+            function renderTrainingDay(day) {
+                const detailsContainer = document.getElementById('training-details');
+                if(!detailsContainer) return;
+
+                const dayData = appData.schedule.find(d => d.day === day);
+                let content = `<h3 class="text-2xl font-bold mb-4">${day}'s Workout</h3>`;
+
+                if (day === "Sunday") {
+                    content += `<p>${dayData.details}</p>`;
+                    detailsContainer.innerHTML = content;
+                    return;
+                }
+
+                let skillContent = '';
+                if (day === "Monday" || day === "Thursday") skillContent = appData.drills.ballHandling.items.map(createDrillAccordion).join('');
+                if (day === "Tuesday" || day === "Friday") skillContent = appData.drills.shooting.items.map(createDrillAccordion).join('');
+                if (day === "Wednesday") skillContent = appData.drills.finishing.items.map(createDrillAccordion).join('');
+                if (day === "Saturday") skillContent = appData.drills.competitive.items.map(createDrillAccordion).join('');
+
+
+                let strengthContent = '';
+                if (day === "Monday" || day === "Thursday") strengthContent = appData.drills.strength.lower.items.map(createDrillAccordion).join('');
+                if (day === "Tuesday" || day === "Friday") strengthContent = appData.drills.strength.push.items.map(createDrillAccordion).join('');
+                if (day === "Wednesday" || day === "Saturday") strengthContent = appData.drills.strength.pull.items.map(createDrillAccordion).join('');
+
+                let secondaryContent = '';
+                if (day === "Wednesday") secondaryContent = `<div><h4 class="font-bold mt-4 mb-2 text-lg">Plyometrics</h4>${appData.drills.plyoAgility.plyo.items.map(createDrillAccordion).join('')}</div>`;
+                if (day === "Saturday") secondaryContent = `<div><h4 class="font-bold mt-4 mb-2 text-lg">Agility</h4>${appData.drills.plyoAgility.agility.items.map(createDrillAccordion).join('')}</div>`;
+
+                content += `
+                    <div class="space-y-6">
+                        <div><h4 class="font-bold text-lg">Dynamic Warm-Up (15 mins)</h4><p class="text-sm text-stone-600">${appData.drills.warmup.items.join(', ')}.</p></div>
+                        <div><h4 class="font-bold text-lg">Skill Development (30 mins): ${dayData.focus}</h4>${skillContent}</div>
+                        <div><h4 class="font-bold text-lg">Strength & Conditioning (45 mins): ${dayData.strength}</h4>${strengthContent}${secondaryContent}</div>
+                        <div><h4 class="font-bold text-lg">Competitive Drills (20 mins)</h4>${appData.drills.competitive.items.map(createDrillAccordion).join('')}</div>
+                        <div><h4 class="font-bold text-lg">Cool-Down (10 mins)</h4><p class="text-sm text-stone-600">${appData.drills.cooldown.items.join(', ')}.</p></div>
+                    </div>
+                `;
+                detailsContainer.innerHTML = content;
+            }
+
+            function renderNutrition() {
+                const nutritionView = document.getElementById('view-nutrition');
+                const mealRows = Object.entries(appData.diet).map(([day, meals]) => `
+                    <tr class="border-b border-stone-200 hover:bg-stone-50">
+                        <td class="py-3 px-4 font-semibold">${day}</td>
+                        <td class="py-3 px-4 text-sm text-stone-600">${meals.breakfast}</td>
+                        <td class="py-3 px-4 text-sm text-stone-600">${meals.lunch}</td>
+                        <td class="py-3 px-4 text-sm text-stone-600">${meals.dinner}</td>
+                    </tr>
+                `).join('');
+
+                nutritionView.innerHTML = `
+                    <h2 class="text-3xl font-bold text-center mb-8">Nutrition Guide</h2>
+                    <div class="grid lg:grid-cols-3 gap-8">
+                        <div class="lg:col-span-2 bg-white p-6 rounded-xl shadow-lg">
+                            <h3 class="text-2xl font-bold mb-4">7-Day Hostel Meal Plan</h3>
+                             <button id="gemini-nutrition-btn" class="mb-4 inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-amber-600 hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-amber-500">
+                                ✨ Generate Gameday Fuel Plan
+                            </button>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left">
+                                    <thead>
+                                        <tr class="bg-stone-100">
+                                            <th class="py-2 px-4 font-semibold">Day</th>
+                                            <th class="py-2 px-4 font-semibold">Breakfast</th>
+                                            <th class="py-2 px-4 font-semibold">Lunch</th>
+                                            <th class="py-2 px-4 font-semibold">Dinner</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>${mealRows}</tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="space-y-6">
+                             <div class="bg-white p-6 rounded-xl shadow-lg">
+                                <h3 class="text-xl font-bold mb-3">Performance Fuel</h3>
+                                <div class="chart-container relative h-64 w-full max-w-xs mx-auto">
+                                    <canvas id="macroChart"></canvas>
+                                </div>
+                                <p class="text-sm text-stone-600 mt-4 text-center">A balanced intake of macronutrients is key. Carbohydrates provide energy, while protein is essential for muscle repair and growth.</p>
+                            </div>
+                            <div class="bg-white p-6 rounded-xl shadow-lg">
+                                <h3 class="text-xl font-bold mb-3">Off-Menu Essentials</h3>
+                                <ul class="list-disc list-inside text-stone-600 space-y-2 text-sm">
+                                    <li><strong class="font-semibold">Protein Powder:</strong> The most effective way to meet post-workout needs. (Whey for Ishan, Plant-based for Ashmit).</li>
+                                    <li><strong class="font-semibold">Roasted Chana & Peanuts:</strong> Great for protein-rich snacks.</li>
+                                    <li><strong class="font-semibold">Boiled Eggs:</strong> An excellent source of high-quality protein if available.</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                renderMacroChart();
+            }
+            
+            let macroChartInstance = null;
+            function renderMacroChart() {
+                const ctx = document.getElementById('macroChart').getContext('2d');
+                if (macroChartInstance) {
+                    macroChartInstance.destroy();
+                }
+                macroChartInstance = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Carbohydrates (Fuel)', 'Protein (Repair)', 'Healthy Fats (Support)'],
+                        datasets: [{
+                            label: 'Macronutrient Roles',
+                            data: [55, 30, 15],
+                            backgroundColor: ['#fbbf24', '#f59e0b', '#d97706'],
+                            borderColor: '#ffffff',
+                            borderWidth: 4
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: 'bottom',
+                                labels: {
+                                    boxWidth: 12,
+                                    padding: 15,
+                                    font: { size: 12 }
+                                }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(context) {
+                                        let label = context.label || '';
+                                        if (label) {
+                                            label += ': ';
+                                        }
+                                        if (context.parsed !== null) {
+                                            label += context.parsed + '% of daily intake';
+                                        }
+                                        return label;
+                                    }
+                                }
+                            }
+                        },
+                        cutout: '60%'
+                    }
+                });
+            }
+
+            function renderFocus() {
+                const focusView = document.getElementById('view-focus');
+                const ashmitFocus = appData.playerFocus.ashmit;
+                const ishanFocus = appData.playerFocus.ishan;
+
+                const createFocusPoints = (playerData, playerKey) => {
+                    let pointsHtml = playerData.points.map(point => `
+                        <div class="mt-4">
+                            <h4 class="font-semibold text-stone-800">${point.name}</h4>
+                            <p class="text-stone-600 text-sm">${point.detail}</p>
+                        </div>
+                    `).join('');
+                    pointsHtml += `
+                        <button data-player="${playerKey}" class="gemini-focus-btn mt-6 inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-amber-600 hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-amber-500">
+                            ✨ Ask Gemini for Custom Advice
+                        </button>
+                    `;
+                    return pointsHtml;
+                };
+
+                focusView.innerHTML = `
+                    <h2 class="text-3xl font-bold text-center mb-8">Individual Player Focus</h2>
+                    <div class="grid md:grid-cols-2 gap-8">
+                        <div class="bg-white p-6 rounded-xl shadow-lg border-t-4 border-amber-500">
+                            <h3 class="text-2xl font-bold">${ashmitFocus.title}</h3>
+                            ${createFocusPoints(ashmitFocus, 'ashmit')}
+                        </div>
+                        <div class="bg-white p-6 rounded-xl shadow-lg border-t-4 border-orange-500">
+                            <h3 class="text-2xl font-bold">${ishanFocus.title}</h3>
+                            ${createFocusPoints(ishanFocus, 'ishan')}
+                        </div>
+                    </div>
+                    <div class="mt-8 bg-white p-6 rounded-xl shadow-lg">
+                        <h3 class="text-2xl font-bold mb-4">The Mental Game</h3>
+                        <div class="text-stone-600 space-y-3">
+                            <p><strong class="font-semibold text-stone-800">Embrace the Process:</strong> Progress isn't always linear. Stay consistent through plateaus. Your commitment to the daily grind is what builds greatness.</p>
+                            <p><strong class="font-semibold text-stone-800">Recover Smart:</strong> Sleep is your most powerful performance tool. Aim for 7-9 hours nightly. Use your rest day for active recovery to help your body rebuild stronger.</p>
+                            <p><strong class="font-semibold text-stone-800">Be a Student of the Game:</strong> Use your phone to record your drills. Watching yourself is the fastest way to spot and correct flaws in your technique.</p>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            function attachEventListeners() {
+                document.querySelectorAll('.drill-title').forEach(title => {
+                    if (title.dataset.listenerAttached) return;
+                    title.dataset.listenerAttached = true;
+                    title.onclick = () => {
+                        title.classList.toggle('open');
+                        const icon = title.querySelector('span:last-child');
+                        if (title.classList.contains('open')) {
+                            icon.style.transform = 'rotate(45deg)';
+                        } else {
+                            icon.style.transform = 'rotate(0deg)';
+                        }
+                    };
+                });
+                
+                document.querySelectorAll('.day-card').forEach(card => {
+                    if (card.dataset.listenerAttached) return;
+                    card.dataset.listenerAttached = true;
+                    card.addEventListener('click', () => {
+                        state.activeDay = card.dataset.day;
+                        setActive(document.querySelectorAll('.day-card'), card);
+                        renderTrainingDay(state.activeDay);
+                        attachEventListeners();
+                    });
+                });
+
+                document.querySelectorAll('.nav-link-inline').forEach(link => {
+                    if (link.dataset.listenerAttached) return;
+                    link.dataset.listenerAttached = true;
+                    link.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        state.currentView = e.target.dataset.view;
+                        render();
+                    });
+                });
+
+                document.querySelectorAll('.gemini-focus-btn').forEach(btn => {
+                    if (btn.dataset.listenerAttached) return;
+                    btn.dataset.listenerAttached = true;
+                    btn.addEventListener('click', (e) => {
+                        const playerKey = e.target.dataset.player;
+                        const player = appData.players[playerKey];
+                        const focus = appData.playerFocus[playerKey];
+                        const prompt = `
+                            I am a basketball player named ${player.name}.
+                            My physical stats are: Height ${player.height}, Weight ${player.weight}. I am lean.
+                            My primary focus areas are:
+                            - ${focus.points[0].name}: ${focus.points[0].detail}
+                            - ${focus.points[1].name}: ${focus.points[1].detail}
+                            - ${focus.points[2].name}: ${focus.points[2].detail}
+                            Based on this, act as an expert basketball coach and provide 3-4 specific, actionable tips or drills I can do in a basic hostel gym or court to improve. Be creative and focus on things that will give me a competitive edge considering my physique and focus areas. Format your response in markdown.
+                        `;
+                        askGemini(prompt);
+                    });
+                });
+                
+                const nutritionBtn = document.getElementById('gemini-nutrition-btn');
+                if (nutritionBtn && !nutritionBtn.dataset.listenerAttached) {
+                    nutritionBtn.dataset.listenerAttached = true;
+                    nutritionBtn.addEventListener('click', () => {
+                        const dayIndex = new Date().getDay();
+                        const todayData = appData.schedule[dayIndex];
+                        const todayDiet = appData.diet[todayData.day];
+                        const player = appData.players[state.currentPlayer];
+                        const prompt = `
+                            I am a basketball player named ${player.name} (${player.height}, ${player.weight}). My diet restriction is: ${player.diet}.
+                            Today is a game day. My hostel mess menu for today (${todayData.day}) is:
+                            - Breakfast: ${todayDiet.breakfast}
+                            - Lunch: ${todayDiet.lunch}
+                            - Dinner: ${todayDiet.dinner}
+                            Act as a sports nutritionist. Create an ideal game-day meal plan for me using ONLY the items from this menu. Specify what to eat, what to avoid, and ideal timings for meals relative to a hypothetical 6 PM game time. Provide a short reasoning for your choices, focusing on energy and performance. Format your response in markdown.
+                        `;
+                        askGemini(prompt);
+                    });
+                }
+            }
+
+            async function askGemini(prompt) {
+                modal.style.display = 'flex';
+                document.getElementById('gemini-content').innerHTML = `<div class="flex justify-center items-center h-48"><div class="loader"></div></div>`;
+                
+                const apiKey = ""; 
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`API request failed with status ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    const text = result.candidates[0].content.parts[0].text;
+                    
+                    // Basic markdown to HTML conversion
+                    let html = text
+                        .replace(/(\*\*|__)(.*?)\1/g, '<strong>$2</strong>') // Bold
+                        .replace(/(\*|_)(.*?)\1/g, '<em>$2</em>')       // Italic
+                        .replace(/### (.*)/g, '<h3 class="text-lg font-bold mt-4 mb-2">$1</h3>')
+                        .replace(/## (.*)/g, '<h2 class="text-xl font-bold mt-4 mb-2">$1</h2>')
+                        .replace(/# (.*)/g, '<h1 class="text-2xl font-bold mt-4 mb-2">$1</h1>')
+                        .replace(/\* (.*)/g, '<li class="ml-4 list-disc">$1</li>') // List items
+                        .replace(/\n/g, '<br>');
+
+                    document.getElementById('gemini-content').innerHTML = `<div class="prose max-w-none">${html}</div>`;
+
+                } catch (error) {
+                    console.error("Gemini API Error:", error);
+                    document.getElementById('gemini-content').innerHTML = `<p class="text-red-500">Sorry, there was an error getting advice from Gemini. Please try again later.</p>`;
+                }
+            }
+
+            navLinks.forEach(link => {
+                link.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    state.currentView = e.target.dataset.view;
+                    render();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                });
+            });
+
+            playerToggles.forEach(toggle => {
+                toggle.addEventListener('click', () => {
+                    state.currentPlayer = toggle.id.split('-')[1];
+                    render();
+                });
+            });
+
+            closeModalBtn.addEventListener('click', () => {
+                modal.style.display = 'none';
+            });
+
+            window.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    modal.style.display = 'none';
+                }
+            });
+
+            render();
+        });
+    </script>
+</body>
+</html>
